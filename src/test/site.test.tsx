@@ -14,8 +14,8 @@ it('provides every section and valid internal destinations without carrying Aero
   for (const link of container.querySelectorAll<HTMLAnchorElement>('a[href^="#"]'))
     expect(document.querySelector(link.getAttribute('href')!)).not.toBeNull();
   expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('The sky is calling.');
-  expect(container).not.toHaveTextContent(/Aerovate|Thrust Tech|September|supervised launch/);
-  expect(event.registrationUrl).toBe('');
+  expect(container).not.toHaveTextContent(/Aerovate|Thrust Tech|supervised launch/);
+  expect(event.registrationUrl).toMatch(/^https?:\/\//);
   expect(container.querySelectorAll('a[href=""]')).toHaveLength(0);
   expect(container.querySelectorAll('a[target="_blank"]:not([rel*="noreferrer"])')).toHaveLength(0);
 });
@@ -59,6 +59,15 @@ it('explores a constellation and can hide connections without removing accessibl
   );
   expect(screen.getAllByRole('button', { name: /^Explore / })).toHaveLength(7);
 });
+it('switches between constellations and shows that constellation’s stars', () => {
+  render(<SkyGuide />);
+  expect(screen.getByRole('button', { name: 'Explore Rigel' })).toBeInTheDocument();
+  fireEvent.click(screen.getByText('Cassiopeia'));
+  expect(screen.getByRole('button', { name: 'Explore Caph' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Explore Rigel' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText('Ursa Major'));
+  expect(screen.getByRole('button', { name: 'Explore Dubhe' })).toBeInTheDocument();
+});
 it('supports roving keyboard focus and associated panels for archive editions', () => {
   render(<Legacy />);
   const fifth = screen.getByRole('tab', { name: /5.0/ });
@@ -73,10 +82,13 @@ it('supports roving keyboard focus and associated panels for archive editions', 
   expect(fifth).toHaveFocus();
   expect(screen.getByRole('tabpanel')).toHaveTextContent('Our next chapter is above us.');
 });
-it('shows honest artwork placeholders until approved event photographs are supplied', () => {
+it('shows real event photographs with alt text and captions instead of placeholder artwork', () => {
   const { container } = render(<Gallery />);
-  expect(screen.getByLabelText(/Gallery preview artwork/)).toBeInTheDocument();
-  expect(container.querySelectorAll('img')).toHaveLength(0);
+  const images = container.querySelectorAll('img');
+  expect(images.length).toBeGreaterThan(0);
+  images.forEach((img) => expect(img.getAttribute('alt')?.trim()).toBeTruthy());
+  expect(screen.getByText(/Looking deeper into the night sky/)).toBeInTheDocument();
+  expect(screen.queryByLabelText(/Gallery preview artwork/)).not.toBeInTheDocument();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
 });
 const photos = [
@@ -99,10 +111,10 @@ const photos = [
     height: 600,
   },
 ];
-it('filters real photos, browses the modal with arrow keys and recovers from a missing image', () => {
+it('browses real photos in the modal with arrow keys and recovers from a missing image', () => {
   render(<Gallery items={photos} />);
   fireEvent.click(screen.getByRole('button', { name: 'View First night' }));
-  let viewer = screen.getByRole('dialog', { name: 'Photograph viewer' });
+  const viewer = screen.getByRole('dialog', { name: 'Photograph viewer' });
   expect(viewer).toHaveAttribute('open');
   fireEvent.keyDown(viewer, { key: 'ArrowRight' });
   expect(within(viewer).getByText('Second night')).toBeInTheDocument();
@@ -111,11 +123,19 @@ it('filters real photos, browses the modal with arrow keys and recovers from a m
   fireEvent.click(within(viewer).getByRole('button', { name: 'Close photograph' }));
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(document.body.style.overflow).toBe('');
-  fireEvent.click(screen.getByRole('button', { name: 'Edition 1.0' }));
-  expect(screen.queryByRole('button', { name: 'View Second night' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'All editions' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(screen.getByRole('button', { name: 'View First night' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'View Second night' })).toBeInTheDocument();
+});
+it('disables photo navigation when there is only one photograph', () => {
+  render(<Gallery items={[photos[0]]} />);
   fireEvent.click(screen.getByRole('button', { name: 'View First night' }));
-  viewer = screen.getByRole('dialog');
+  const viewer = screen.getByRole('dialog');
   expect(within(viewer).getByRole('button', { name: 'Next photograph' })).toBeDisabled();
+  expect(within(viewer).getByRole('button', { name: 'Previous photograph' })).toBeDisabled();
 });
 it('runs at most one pointer frame and cancels it during scrolling or teardown', () => {
   let id = 0;
@@ -185,12 +205,13 @@ it('restores direct section links after React mounts without adding history entr
   expect(jump).toHaveBeenCalledWith({ behavior: 'instant' });
   expect(location.hash).toBe('#contact');
 });
-it('provides an official update path while registration is unavailable', () => {
+it('links to the official registration form now that registration is open', () => {
   render(<App />);
 
-  const updates = screen.getByRole('link', { name: /follow vit stellar for updates/i });
-  expect(updates).toHaveAttribute('href', event.updatesUrl);
-  expect(updates).toHaveAttribute('target', '_blank');
+  const [register] = screen.getAllByRole('link', { name: /register now/i });
+  expect(register).toHaveAttribute('href', event.registrationUrl);
+  expect(register).toHaveAttribute('target', '_blank');
+  expect(register).toHaveAttribute('rel', expect.stringContaining('noreferrer'));
 });
 
 it('copies the official contact email and confirms the result', async () => {
